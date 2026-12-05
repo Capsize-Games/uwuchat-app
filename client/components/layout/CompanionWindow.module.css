@@ -1,0 +1,5 @@
+.window { width: 100vw; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background: var(--theme-panel-bg); }
+.toolbar { min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 9px; border-bottom: 1px solid var(--theme-border); color: var(--theme-text-primary); }
+.controls { display: flex; gap: 6px; }
+.controls button { padding: 5px 8px; border: 1px solid var(--theme-border); background: transparent; color: var(--theme-text-primary); font-size: .72rem; }
+.content { flex: 1; min-height: 0; }

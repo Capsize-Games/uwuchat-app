@@ -1,0 +1,19 @@
+{
+  "extends": "../../../client/tsconfig.app.json",
+  "compilerOptions": {
+    "baseUrl": "../../../client",
+    "tsBuildInfoFile": "/tmp/capsize-uwuchat-review.tsbuildinfo",
+    "types": [],
+    "paths": {
+      "react": ["node_modules/@types/react"],
+      "react/*": ["node_modules/@types/react/*"],
+      "react-dom/*": ["node_modules/@types/react-dom/*"],
+      "react-router-dom": ["node_modules/react-router-dom"],
+      "react-i18next": ["node_modules/react-i18next"],
+      "i18next": ["node_modules/i18next"],
+      "lucide-react": ["node_modules/lucide-react"]
+    },
+    "resolveJsonModule": true
+  },
+  "include": ["main.tsx", "styles.d.ts", "../client/components/landing/*.tsx", "../client/components/brand/*.tsx", "../client/components/brand/*.ts"]
+}

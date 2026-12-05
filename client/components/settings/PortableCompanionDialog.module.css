@@ -1,0 +1,7 @@
+.modal { border: 1px solid var(--theme-border); border-radius: 0; background: var(--theme-panel-bg); color: var(--theme-text-primary); }
+.label { display: block; margin-bottom: 5px; color: var(--theme-text-secondary); font-size: .78rem; }
+.select { width: 100%; padding: 8px; border: 1px solid var(--theme-border); background: var(--theme-input-bg); color: var(--theme-text-primary); }
+.notice { color: var(--theme-text-secondary); font-size: .78rem; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.fileInput { display: none; }
+.status { margin: 12px 0 0; font-size: .8rem; }

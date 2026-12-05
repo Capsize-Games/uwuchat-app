@@ -1,0 +1,6 @@
+.image {
+  display: block;
+  max-width: min(100%, 512px);
+  height: auto;
+  margin-top: 0.5rem;
+}

@@ -1,0 +1,27 @@
+{
+	auto_https off
+	admin off
+}
+
+:8080 {
+	header X-Content-Type-Options nosniff
+	header Referrer-Policy same-origin
+
+	@identity path /oauth/* /.well-known/openid-configuration /.well-known/jwks.json /api/account/* /api/users/* /api/token/* /api/activitypub/* /ap/* /.well-known/webfinger /.well-known/nodeinfo /nodeinfo/* /media/avatars/*
+	handle @identity {
+		reverse_proxy capsize-identity:8000
+	}
+
+	handle /api/social/* {
+		reverse_proxy capsize-social:8880
+	}
+
+	@uwuchat path /api/* /health
+	handle @uwuchat {
+		reverse_proxy server:8080
+	}
+
+	handle {
+		reverse_proxy client:5173
+	}
+}

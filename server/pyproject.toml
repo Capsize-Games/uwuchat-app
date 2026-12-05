@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=80.9.0,<82", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "uwuchat-server"
+version = "0.1.0"
+description = "UwUchat product server — depends on the airunner-engine framework"
+requires-python = ">=3.13.3"
+dependencies = [
+    "airunner-engine>=6.0.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["../../.."]
+include = ["projects.uwuchat.server", "projects.uwuchat.server.*"]
+namespaces = true
+
+[tool.setuptools.package-dir]
+"" = "../../.."

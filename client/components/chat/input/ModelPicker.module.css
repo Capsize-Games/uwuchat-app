@@ -1,0 +1,99 @@
+.container {
+  position: relative;
+  min-width: 0;
+}
+
+.trigger {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 240px;
+  padding: 4px 7px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--theme-text, #c8c8c8);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.72rem;
+}
+
+.trigger:hover:not(:disabled), .trigger:focus-visible {
+  border-color: var(--theme-border, rgba(255, 255, 255, 0.2));
+  outline: none;
+}
+
+.trigger span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu {
+  position: absolute;
+  z-index: 1400;
+  bottom: calc(100% + 6px);
+  left: 0;
+  display: flex;
+  width: min(360px, calc(100vw - 32px));
+  max-height: 340px;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--theme-border, rgba(255, 255, 255, 0.18));
+  background: var(--theme-input-bg, #0e0e1c);
+  color: var(--theme-text, #c8c8c8);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+
+.menu input {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--theme-border, rgba(255, 255, 255, 0.16));
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.options {
+  overflow: auto;
+}
+
+.option {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.option:hover, .option[aria-selected="true"] {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.option small, .status, .options p {
+  color: var(--theme-text-secondary, #a0a0a8);
+  font-size: 0.68rem;
+}
+
+.error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #f08b8b;
+  font-size: 0.72rem;
+}
+
+.error button {
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}

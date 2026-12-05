@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=80.9.0,<82", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "uwuchat-hosted-server"
+version = "0.1.0"
+description = "UwUChat hosted profile — opt-in hosted-only server surface"
+requires-python = ">=3.13.3"
+dependencies = [
+    "airunner-engine>=6.0.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["../../.."]
+include = ["projects.uwuchat_hosted.server", "projects.uwuchat_hosted.server.*"]
+namespaces = true
+
+[tool.setuptools.package-dir]
+"" = "../../.."

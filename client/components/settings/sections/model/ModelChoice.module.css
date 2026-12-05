@@ -1,0 +1,52 @@
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hint {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: var(--theme-text-secondary, #888);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.field input,
+.field select {
+  padding: 8px;
+  border: 1px solid var(--theme-border, #333);
+  border-radius: 6px;
+  background: var(--theme-input-bg, #1a1a1a);
+  color: var(--theme-text-primary, #eee);
+  font-weight: 400;
+}
+
+.codeRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.codeRow code {
+  padding: 6px 8px;
+  border: 1px solid var(--theme-border, #333);
+  background: var(--theme-input-bg, #1a1a1a);
+  color: var(--theme-text-primary, #eee);
+  font-size: 0.85rem;
+}

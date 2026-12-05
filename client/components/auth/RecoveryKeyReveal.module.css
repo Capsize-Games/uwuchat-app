@@ -1,0 +1,33 @@
+.panel {
+  border: 1px solid var(--theme-border);
+  padding: 16px;
+  margin: 16px 0;
+  color: var(--theme-text-primary);
+}
+
+.title {
+  font-size: 1.1rem;
+  margin-bottom: 8px;
+}
+
+.value {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 12px;
+  border: 1px solid var(--theme-border);
+  background: var(--theme-bg-secondary);
+  color: var(--theme-text-primary);
+  user-select: all;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.status {
+  min-height: 1.25rem;
+  color: var(--theme-text-secondary);
+}

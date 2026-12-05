@@ -1,0 +1,76 @@
+services:
+  server:
+    environment:
+      CAPSIZE_OIDC_ISSUER: ${CAPSIZE_SERVICE_ORIGIN:-http://127.0.0.1:18080}
+      CAPSIZE_OIDC_JWKS_URL: http://capsize-identity:8000/.well-known/jwks.json
+      CAPSIZE_OIDC_AUDIENCE: capsize-service
+
+  celery:
+    environment:
+      CAPSIZE_OIDC_ISSUER: ${CAPSIZE_SERVICE_ORIGIN:-http://127.0.0.1:18080}
+      CAPSIZE_OIDC_JWKS_URL: http://capsize-identity:8000/.well-known/jwks.json
+      CAPSIZE_OIDC_AUDIENCE: capsize-service
+
+  celery-sync:
+    environment:
+      CAPSIZE_OIDC_ISSUER: ${CAPSIZE_SERVICE_ORIGIN:-http://127.0.0.1:18080}
+      CAPSIZE_OIDC_JWKS_URL: http://capsize-identity:8000/.well-known/jwks.json
+      CAPSIZE_OIDC_AUDIENCE: capsize-service
+
+  capsize-social:
+    build:
+      context: ${CAPSIZE_SOCIAL_PATH:-../capsize-social}
+      dockerfile: Dockerfile.local
+      additional_contexts:
+        capsize_bluesky: ${CAPSIZE_BLUESKY_PATH:-../capsize-bluesky}
+    environment:
+      SOCIAL_OIDC_ISSUER: ${CAPSIZE_SERVICE_ORIGIN:-http://127.0.0.1:18080}
+      SOCIAL_OIDC_JWKS_URL: http://capsize-identity:8000/.well-known/jwks.json
+      SOCIAL_OIDC_AUDIENCE: capsize-service
+
+  capsize-identity:
+    build:
+      context: ${CAPSIZE_PLATFORM_PATH:-../capsize-platform}
+      dockerfile: services/capsize-identity/Dockerfile.local
+      additional_contexts:
+        capsize_auth: ${CAPSIZE_AUTH_PATH:-../capsize-auth}
+        capsize_activitypub: ${CAPSIZE_ACTIVITYPUB_PATH:-../capsize-activitypub}
+    env_file:
+      - ${CAPSIZE_SERVICE_ENV_FILE:?Set CAPSIZE_SERVICE_ENV_FILE}
+    environment:
+      CAPSIZE_DATABASE_URL: sqlite:////var/lib/capsize/identity.sqlite3
+      CAPSIZE_PUBLIC_BASE_URL: ${CAPSIZE_SERVICE_ORIGIN:-http://127.0.0.1:18080}
+      CAPSIZE_AVATAR_DIR: /var/lib/capsize/avatars
+    volumes:
+      - capsize_identity_local_data:/var/lib/capsize
+      - ${CAPSIZE_OIDC_CLIENTS_FILE:-./projects/uwuchat/deploy/oidc-clients.json}:/etc/capsize/oidc/clients.json:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  capsize-service:
+    image: caddy:2.10.2-alpine
+    ports:
+      - "127.0.0.1:${CAPSIZE_SERVICE_PORT:-18080}:8080"
+    volumes:
+      - ./projects/uwuchat/deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      capsize-identity:
+        condition: service_healthy
+      server:
+        condition: service_healthy
+      client:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/v1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  capsize_identity_local_data:

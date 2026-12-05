@@ -1,0 +1,49 @@
+/* DevSessionControls — dev-mode session card controls */
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.btn {
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  border-radius: 8px;
+  border: 1px solid rgba(var(--theme-text-rgb), 0.18);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--theme-text);
+  cursor: pointer;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.btnPrimary {
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border-radius: 8px;
+  border: none;
+  background: var(--theme-primary);
+  color: #fff;
+  cursor: pointer;
+}
+
+.btnPrimary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pipeline {
+  font-size: 0.75rem;
+  color: var(--theme-primary);
+}
+
+.error {
+  font-size: 0.75rem;
+  color: var(--theme-danger, #e05b5b);
+}

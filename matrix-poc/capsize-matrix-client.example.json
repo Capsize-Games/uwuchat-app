@@ -1,0 +1,9 @@
+{
+  "client_id": "uwuchat-matrix-local",
+  "redirect_uris": [
+    "http://localhost:8008/_synapse/client/oidc/callback"
+  ],
+  "audience": "capsize-service",
+  "scopes": ["openid", "profile"],
+  "token_endpoint_auth_method": "none"
+}
