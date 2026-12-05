@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "uwuchat-desktop-companion"
+version = "0.1.0"
+description = "Native Qt desktop client for UwUchat"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["PySide6-Essentials==6.9.0", "PySide6-Addons==6.9.0", "PyJWT[crypto]>=2.10,<3", "keyring>=25,<26", "uwuchat-api-client==0.1.0"]
+
+[project.scripts]
+uwuchat = "uwuchat_companion.app:main"
+uwuchat-companion = "uwuchat_companion.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+uwuchat_companion = ["*.svg", "*.png", "*.txt", "transcript/*", "transcript/assets/*", "transcript/licenses/*"]

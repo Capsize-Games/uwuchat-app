@@ -1,0 +1,36 @@
+{
+  "clients": [
+    {
+      "client_id": "uwuchat-desktop",
+      "name": "UwUChat desktop",
+      "redirect_uris": ["http://127.0.0.1:18763/callback"],
+      "audience": "capsize-service",
+      "scopes": ["openid", "profile", "uwuchat:chat", "uwuchat:link", "social:read", "social:write"],
+      "token_endpoint_auth_method": "none"
+    },
+    {
+      "client_id": "uwuchat-web",
+      "name": "UwUChat",
+      "redirect_uris": ["http://127.0.0.1:18080/auth/capsize/callback"],
+      "audience": "capsize-service",
+      "scopes": ["openid", "profile", "uwuchat:chat", "uwuchat:link", "social:read", "social:write"],
+      "token_endpoint_auth_method": "none"
+    },
+    {
+      "client_id": "uwuchat-matrix-local",
+      "name": "UwUChat Matrix",
+      "redirect_uris": ["http://localhost:8008/_synapse/client/oidc/callback"],
+      "audience": "capsize-service",
+      "scopes": ["openid", "profile"],
+      "token_endpoint_auth_method": "none"
+    },
+    {
+      "client_id": "america2120-web-local",
+      "name": "America 2120",
+      "redirect_uris": ["http://127.0.0.1:8080/index.html"],
+      "audience": "capsize-service",
+      "scopes": ["openid", "profile", "america2120:play"],
+      "token_endpoint_auth_method": "none"
+    }
+  ]
+}

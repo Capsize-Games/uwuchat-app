@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=UwUChat Local Node
+Comment=Run the UwUChat local node
+Exec=uwuchat-local-node
+Icon=uwuchat-local-node
+Categories=Network;Chat;
+Terminal=true
+StartupNotify=false

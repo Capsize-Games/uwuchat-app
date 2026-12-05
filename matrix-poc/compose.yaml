@@ -1,0 +1,23 @@
+services:
+  synapse:
+    image: matrixdotorg/synapse:v1.162.0
+    container_name: uwuchat-matrix-poc-synapse
+    restart: "no"
+    environment:
+      SYNAPSE_SERVER_NAME: matrix.test
+      SYNAPSE_REPORT_STATS: "no"
+    network_mode: host
+    volumes:
+      - ./data:/data
+      - ./configure_homeserver.py:/configure_homeserver.py:ro
+
+  element:
+    image: vectorim/element-web:v1.12.30
+    container_name: uwuchat-matrix-poc-element
+    restart: "no"
+    volumes:
+      - ./element-config.json:/app/config.json:ro
+    ports:
+      - "127.0.0.1:8088:80"
+    depends_on:
+      - synapse

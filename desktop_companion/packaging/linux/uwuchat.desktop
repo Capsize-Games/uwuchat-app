@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=UwUchat
+Comment=Chat with your characters
+Exec=uwuchat
+Icon=uwuchat
+Categories=Network;Chat;
+Terminal=false
+StartupNotify=true
+StartupWMClass=UwUchat

@@ -1,0 +1,18 @@
+{
+  "title": "UwUChat",
+  "description": "UwUChat is local software for talking to AI characters you create. It runs on your computer. It is free.",
+  "url": "https://uwuchat.com",
+  "siteName": "uwuchat.com",
+  "image": "https://uwuchat.com/og-image.png",
+  "imageAlt": "UwUChat",
+  "imageWidth": "1200",
+  "imageHeight": "630",
+  "twitterCard": "summary_large_image",
+  "twitterSite": "@uwuchat",
+  "pwa": {
+    "manifest": "/manifest.webmanifest",
+    "appleTouchIcon": "/uwuchat-icon-192.png",
+    "themeColor": "#16162a",
+    "appTitle": "UwUChat"
+  }
+}

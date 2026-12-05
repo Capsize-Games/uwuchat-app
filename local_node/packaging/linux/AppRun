@@ -1,0 +1,9 @@
+#!/bin/sh
+# AppImage launcher: exec the bundled Local Node launcher.
+# The AppDir is mounted read-only, so bytecode writes stay off;
+# node data lives in the per-user data dir under $HOME.
+set -e
+APPDIR="$(dirname "$(readlink -f "$0")")"
+export APPDIR
+export PYTHONDONTWRITEBYTECODE=1
+exec "$APPDIR/usr/lib/uwuchat-local-node/uwuchat-node" "$@"
