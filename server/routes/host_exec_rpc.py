@@ -27,6 +27,10 @@ from airunner_engine.api.routes.events import (
 from airunner_engine.api.ws_tenant import resolve_ws_tenant
 from airunner_engine.database.models.user import User
 
+from projects.uwuchat.server.headlesscode_service import (
+    HeadlesscodeError,
+    require_headlesscode_enabled,
+)
 from projects.uwuchat.server.host_exec_policy import (
     HostExecPolicy,
     classify_group,
@@ -36,17 +40,37 @@ from projects.uwuchat.server.host_exec_policy import (
 logger = logging.getLogger(__name__)
 
 
-def _user(ws: Any) -> User | None:
-    """Return the caller's User row, or None when unauthenticated."""
-    _tenant, account_id = resolve_ws_tenant(ws)
-    if account_id is None:
-        return None
-    return User.objects.get(account_id)
-
-
 def _unauthorized() -> dict[str, Any]:
     """Return the standard 401 RPC body."""
     return {"status": 401, "body": {"error": "Authentication required"}}
+
+
+def _forbidden(detail: str = "Admin access required") -> dict[str, Any]:
+    """Return the standard 403 RPC body."""
+    return {"status": 403, "body": {"error": detail}}
+
+
+def _gate(ws: Any) -> tuple[User | None, dict[str, Any] | None]:
+    """Require authenticated superuser and enabled headlesscode posture."""
+    _tenant, account_id = resolve_ws_tenant(ws)
+    if account_id is None:
+        return None, _unauthorized()
+    try:
+        from extensions.auth.server.models import Account
+
+        acct = Account.objects.get(account_id)
+        if acct is None or not getattr(acct, "is_superuser", False):
+            return None, _forbidden()
+    except Exception:
+        return None, _forbidden()
+    try:
+        require_headlesscode_enabled()
+    except HeadlesscodeError as exc:
+        return None, {"status": exc.status, "body": {"error": exc.message}}
+    user = User.objects.get(account_id)
+    if user is None:
+        return None, _forbidden("User record not found")
+    return user, None
 
 
 @_rpc_register("GET", "/api/v1/uwuchat/host-exec/policy")
@@ -55,9 +79,9 @@ async def _rpc_get_host_exec_policy(
 ) -> dict[str, Any]:
     """Return the caller's host-executor policy."""
     del body, kw
-    user = _user(ws)
-    if user is None:
-        return _unauthorized()
+    user, denied = _gate(ws)
+    if denied is not None:
+        return denied
     try:
         policy = HostExecPolicy.from_user_data(user)
         return {"status": 200, "body": {"policy": policy.__dict__}}
@@ -73,9 +97,9 @@ async def _rpc_set_host_exec_policy(
 ) -> dict[str, Any]:
     """Persist the caller's host-executor policy."""
     del kw
-    user = _user(ws)
-    if user is None:
-        return _unauthorized()
+    user, denied = _gate(ws)
+    if denied is not None:
+        return denied
     raw = body.get("policy") or {}
     try:
         policy = HostExecPolicy()
@@ -106,7 +130,10 @@ async def _rpc_classify_command(
     body: dict, ws: Any, **kw: Any,
 ) -> dict[str, Any]:
     """Classify one command as container-safe vs needs-host."""
-    del ws, kw
+    del kw
+    _user, denied = _gate(ws)
+    if denied is not None:
+        return denied
     command = str(body.get("command") or "").strip()
     if not command:
         return {"status": 400, "body": {"error": "command is required"}}
@@ -124,17 +151,11 @@ async def _rpc_classify_command(
 async def _rpc_host_exec_consent(
     body: dict, ws: Any, **kw: Any,
 ) -> dict[str, Any]:
-    """Record the user's approve/deny/always choice for a host command.
-
-    The choice is applied to the caller's policy (``always`` adds to
-    allow_always) and echoed back.  Actual execution happens in the
-    host-executor agent; this endpoint is the durable consent record
-    and the client-facing confirmation.
-    """
+    """Record the user's approve/deny/always choice for a host command."""
     del kw
-    user = _user(ws)
-    if user is None:
-        return _unauthorized()
+    user, denied = _gate(ws)
+    if denied is not None:
+        return denied
     req_id = str(body.get("id") or "")
     command = str(body.get("command") or "").strip()
     choice = str(body.get("consent") or "").lower()

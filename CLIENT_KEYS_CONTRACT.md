@@ -1,11 +1,9 @@
-# Client keys contract (card A3) — design only
+# Client keys contract (card A3)
 
-Status: design contract. Nothing in this file is implemented yet.
-It states what an implementation must do to be accepted; it makes
-no claim about current behavior except where a section is marked
-"Current state". Product direction is owned by
-`LOCAL_ARCHITECTURE.md`; this file is the key-management detail
-under it.
+Status: server-side opaque wrapped-DEK envelope API implemented under
+`/api/v1/auth/capsize/client-keys/{status,migrate,rewrap,recover}` on the
+shared `server/` and Local Node route surface (`server/routes/client_keys_routes.py`).
+This document states what any client or server implementation must uphold.
 
 ## Terms
 
@@ -144,7 +142,13 @@ mechanism for installs with no account and no DEK source. It
 is not part of the A3 account design: an A3 account's content
 is never written under it.
 
-## 6. What no Capsize server ever receives
+## 6. What no Capsize server ever receives (API surface)
+
+HTTP endpoints (`/api/v1/auth/capsize/client-keys/{status,migrate,rewrap,recover}`)
+accept and return **only** opaque wrapped-DEK blobs, KDF salts, and KDF
+metadata (`wrapped_dek`, `kdf_salt`, `kdf_params`). Request schemas forbid
+extra fields (`extra="forbid"`), rejecting any payload containing plaintext
+`unlock_secret`, `recovery_secret`, `current_password`, KEKs, or plaintext DEKs.
 
 Under this contract, no Capsize-operated service (identity
 issuer, username directory, update server, relay, bridge, or

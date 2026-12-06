@@ -20,12 +20,27 @@ from projects.uwuchat.server import headlesscode_service as hc
 from projects.uwuchat.server.headlesscode_service import HeadlesscodeError
 
 _UNAUTHENTICATED = {"status": 401, "body": {"error": "Authentication required"}}
+_FORBIDDEN = {"status": 403, "body": {"error": "Admin access required"}}
 
 
-def _account_id(ws: Any) -> int | None:
-    """Return the socket's account id, or None when unauthenticated."""
+def _gate(ws: Any) -> tuple[int | None, dict[str, Any] | None]:
+    """Require authenticated superuser and enabled headlesscode posture."""
     _tenant, account_id = resolve_ws_tenant(ws)
-    return account_id
+    if account_id is None:
+        return None, _UNAUTHENTICATED
+    try:
+        from extensions.auth.server.models import Account
+
+        acct = Account.objects.get(account_id)
+        if acct is None or not getattr(acct, "is_superuser", False):
+            return None, _FORBIDDEN
+    except Exception:
+        return None, _FORBIDDEN
+    try:
+        hc.require_headlesscode_enabled()
+    except HeadlesscodeError as exc:
+        return None, _error(exc)
+    return account_id, None
 
 
 def _error(exc: HeadlesscodeError) -> dict[str, Any]:
@@ -39,9 +54,9 @@ async def _rpc_list_projects(
 ) -> dict[str, Any]:
     """RPC handler: list the account's registered projects."""
     del body
-    account_id = _account_id(ws)
-    if account_id is None:
-        return _UNAUTHENTICATED
+    account_id, denied = _gate(ws)
+    if denied is not None:
+        return denied
     try:
         projects = hc.list_projects(account_id)
     except HeadlesscodeError as exc:
@@ -54,9 +69,9 @@ async def _rpc_create_project(
     body: dict, ws: Any, **kw: Any,
 ) -> dict[str, Any]:
     """RPC handler: register a new project."""
-    account_id = _account_id(ws)
-    if account_id is None:
-        return _UNAUTHENTICATED
+    account_id, denied = _gate(ws)
+    if denied is not None:
+        return denied
     try:
         project = await hc.create_project(
             account_id,
@@ -74,9 +89,9 @@ async def _rpc_update_project(
     body: dict, ws: Any, **kw: Any,
 ) -> dict[str, Any]:
     """RPC handler: update one registered project."""
-    account_id = _account_id(ws)
-    if account_id is None:
-        return _UNAUTHENTICATED
+    account_id, denied = _gate(ws)
+    if denied is not None:
+        return denied
     try:
         project = await hc.update_project(
             account_id,
@@ -96,9 +111,9 @@ async def _rpc_delete_project(
 ) -> dict[str, Any]:
     """RPC handler: soft-delete one registered project."""
     del body
-    account_id = _account_id(ws)
-    if account_id is None:
-        return _UNAUTHENTICATED
+    account_id, denied = _gate(ws)
+    if denied is not None:
+        return denied
     try:
         hc.delete_project(
             account_id,
@@ -115,13 +130,16 @@ async def _rpc_get_session_detail(
 ) -> dict[str, Any]:
     """RPC handler: session header plus durable event transcript."""
     del body
-    account_id = _account_id(ws)
-    if account_id is None:
-        return _UNAUTHENTICATED
-    detail = hc.get_session_detail(
-        account_id,
-        str(kw.get("path_params", {}).get("session_id", "")),
-    )
+    account_id, denied = _gate(ws)
+    if denied is not None:
+        return denied
+    try:
+        detail = hc.get_session_detail(
+            account_id,
+            str(kw.get("path_params", {}).get("session_id", "")),
+        )
+    except HeadlesscodeError as exc:
+        return _error(exc)
     if detail is None:
         return {"status": 404, "body": {"error": "Session not found"}}
     return {"status": 200, "body": detail}
@@ -134,9 +152,9 @@ async def _rpc_inject_session_message(
     body: dict, ws: Any, **kw: Any,
 ) -> dict[str, Any]:
     """RPC handler: forward a mid-session message to the agent."""
-    account_id = _account_id(ws)
-    if account_id is None:
-        return _UNAUTHENTICATED
+    account_id, denied = _gate(ws)
+    if denied is not None:
+        return denied
     session_id = str(kw.get("path_params", {}).get("session_id", ""))
     try:
         await hc.forward_session_message(

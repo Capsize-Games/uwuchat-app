@@ -252,7 +252,7 @@ def finalize_session_usage(
     ledger's ``session_debit`` rows keyed by the real headlesscode
     session id prevent double-debiting on retries.
     """
-    from projects.uwuchat_hosted.server.code_credits_service import (
+    from projects.uwuchat.server.code_credits_hooks import (
         debit_session_usage,
     )
 

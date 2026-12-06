@@ -91,14 +91,8 @@ def _validate_repo_path(repo_path: str) -> tuple[str, str | None]:
     return stripped, None
 
 
-def _preflight_worktree(path: str) -> str | None:
-    """Return None when the dashboard accepts *path*, else an error.
-
-    Runs after confirmation (the worktree it creates is immediately
-    reused by registration, so nothing litters on success). When the
-    dashboard is unreachable or unconfigured, returns None and lets
-    registration fall back to the raw path — settings parity.
-    """
+def _preflight_worktree(path: str, user_id: int) -> str | None:
+    """Return None when the dashboard accepts *path*, else an error."""
     import httpx
 
     from projects.uwuchat.server import headlesscode_client as hc_client
@@ -107,18 +101,19 @@ def _preflight_worktree(path: str) -> str | None:
     )
 
     try:
-        run_async(hc_client.ensure_worktree(path))
+        run_async(hc_client.ensure_worktree(path, account_id=user_id))
         return None
     except httpx.HTTPStatusError as exc:
-        if exc.response.status_code == 501:
-            return None
         detail = _status_detail(exc)
         return (
             f"I can't register '{path}': the workspace couldn't "
             f"be prepared ({detail}) — check it's a real git repo."
         )
-    except httpx.HTTPError:
-        return None
+    except (httpx.HTTPError, RuntimeError, OSError):
+        return (
+            f"I can't register '{path}': the headlesscode dashboard "
+            "is unavailable to prepare an isolated worktree."
+        )
 
 
 def _status_detail(exc: Exception) -> str:
@@ -210,6 +205,13 @@ def register_headlesscode_project(
             "I can't register projects without knowing the current "
             "user — try again in a moment."
         )
+    from projects.uwuchat.server.tools.code_tools._proxy_helpers import (
+        _require_code_tool_access,
+    )
+
+    denied = _require_code_tool_access(getattr(agent, "user", None), user_id)
+    if denied is not None:
+        return denied
     validated, error = _validate_repo_path(repo_path)
     if error is not None:
         return error
@@ -220,7 +222,7 @@ def register_headlesscode_project(
     )
     if confirm_result is not None:
         return confirm_result
-    preflight_error = _preflight_worktree(validated)
+    preflight_error = _preflight_worktree(validated, user_id)
     if preflight_error is not None:
         return preflight_error
     created = _run_create(user_id, project_name, validated)
