@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import sys
 import tempfile
 from pathlib import Path
 from typing import Annotated
@@ -31,11 +30,8 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
-from extensions.auth.server.dependencies import require_auth
-from projects.uwuchat.local_node.config import (
-    LocalNodeConfig,
-    resolve_data_dir,
-)
+from extensions.auth.server.dependencies import require_superuser
+from projects.uwuchat.local_node.config import LocalNodeConfig
 from projects.uwuchat.local_node.operator_errors import (
     LocalNodeOperatorError,
 )
@@ -43,6 +39,21 @@ from projects.uwuchat.local_node.operator_errors import (
 router = APIRouter()
 
 BACKUP_FILENAME = "uwuchat-backup.tar"
+DEFAULT_MAX_RESTORE_UPLOAD_BYTES = 512 * 1024 * 1024
+_UPLOAD_CHUNK_BYTES = 65536
+
+
+def _max_upload_bytes() -> int:
+    """Return the configured maximum upload size for backup restores."""
+    raw = os.environ.get("UWUCHAT_MAX_RESTORE_BYTES", "").strip()
+    if raw:
+        try:
+            value = int(raw)
+            if value > 0:
+                return value
+        except ValueError:
+            pass
+    return DEFAULT_MAX_RESTORE_UPLOAD_BYTES
 
 
 class LocalDataInfo(BaseModel):
@@ -59,32 +70,12 @@ class RestoreResult(BaseModel):
     backup_created_at: str
 
 
-def _env_config() -> LocalNodeConfig | None:
-    """Return the node config named by the environment."""
-    from airunner_engine.conf.env_flags import is_offline_mode
-
-    if not is_offline_mode():
-        return None
-    base = os.environ.get("AIRUNNER_BASE_PATH", "").strip()
-    if base:
-        return LocalNodeConfig(data_dir=Path(base))
-    data = resolve_data_dir(
-        None, os.environ, Path.home(), sys.platform
-    )
-    return LocalNodeConfig(data_dir=data)
-
-
 def _local_config(request: Request) -> LocalNodeConfig:
-    """Return this node's config, or 404 when not local."""
-    config = getattr(
-        request.app.state, "local_node_config", None
-    )
-    if isinstance(config, LocalNodeConfig):
-        return config
-    fallback = _env_config()
-    if fallback is None:
+    """Return this node's config, or 404 when not a booted Local Node."""
+    config = getattr(request.app.state, "local_node_config", None)
+    if not isinstance(config, LocalNodeConfig):
         raise HTTPException(status_code=404, detail="Not found")
-    return fallback
+    return config
 
 
 def _reset_engine() -> None:
@@ -97,7 +88,7 @@ def _reset_engine() -> None:
 @router.get("/info", response_model=LocalDataInfo)
 async def local_data_info(
     request: Request,
-    _account_id: int = Depends(require_auth),
+    _account_id: int = Depends(require_superuser),
 ) -> LocalDataInfo:
     """Show the folder where chats are kept on this computer."""
     config = _local_config(request)
@@ -142,16 +133,32 @@ def _backup_response(config: LocalNodeConfig) -> FileResponse:
 @router.get("/backup")
 async def download_backup(
     request: Request,
-    _account_id: int = Depends(require_auth),
+    _account_id: int = Depends(require_superuser),
 ) -> FileResponse:
     """Send one backup file made by ``create_backup``."""
     return _backup_response(_local_config(request))
 
 
-def _save_upload(upload: UploadFile, dest: Path) -> None:
-    """Copy one uploaded backup file to *dest*."""
+def _save_upload(
+    upload: UploadFile,
+    dest: Path,
+    max_bytes: int | None = None,
+) -> None:
+    """Copy one uploaded backup file to *dest*, enforcing *max_bytes*."""
+    limit = _max_upload_bytes() if max_bytes is None else max_bytes
+    total = 0
     with dest.open("wb") as stream:
-        shutil.copyfileobj(upload.file, stream)
+        while True:
+            chunk = upload.file.read(_UPLOAD_CHUNK_BYTES)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > limit:
+                raise HTTPException(
+                    status_code=413,
+                    detail="Backup upload exceeds maximum allowed size",
+                )
+            stream.write(chunk)
 
 
 def _dispose_node_engine(request: Request) -> None:
@@ -191,13 +198,24 @@ def _restore_upload(
     upload: UploadFile,
 ) -> dict:
     """Save one uploaded backup and restore from it."""
+    max_bytes = _max_upload_bytes()
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > max_bytes:
+                raise HTTPException(
+                    status_code=413,
+                    detail="Backup upload exceeds maximum allowed size",
+                )
+        except ValueError:
+            pass
     handle, name = tempfile.mkstemp(
         prefix="uwuchat-restore-", suffix=".tar"
     )
     os.close(handle)
     source = Path(name)
     try:
-        _save_upload(upload, source)
+        _save_upload(upload, source, max_bytes=max_bytes)
         return _restore(request, config, source)
     finally:
         source.unlink(missing_ok=True)
@@ -207,7 +225,7 @@ def _restore_upload(
 async def upload_restore(
     request: Request,
     upload: Annotated[UploadFile, File()],
-    _account_id: int = Depends(require_auth),
+    _account_id: int = Depends(require_superuser),
 ) -> RestoreResult:
     """Put back a backup file made by ``create_backup``."""
     try:

@@ -7,6 +7,14 @@ from projects.uwuchat.server.tools import coding_job_tools as tools
 
 def _github_env(monkeypatch) -> None:
     monkeypatch.setenv("GITHUB_TOKEN", "token")
+    monkeypatch.setenv("UWUCHAT_CODING_JOB_ALLOWED_REPOS", "o/r")
+    pending: set[str] = set()
+    monkeypatch.setattr(tools, "mark_pending_confirmation", lambda k: pending.add(k))
+    monkeypatch.setattr(
+        tools,
+        "consume_pending_confirmation",
+        lambda k: (k in pending and not pending.discard(k)),
+    )
 
 
 def test_dispatch_asks_confirmation_first(monkeypatch) -> None:
@@ -24,7 +32,7 @@ def test_dispatch_asks_confirmation_first(monkeypatch) -> None:
 
 
 def test_dispatch_files_labeled_issue(monkeypatch) -> None:
-    """A confirmed call posts the pickup label and returns the URL."""
+    """A confirmed call after prior ask posts the pickup label and returns the URL."""
     _github_env(monkeypatch)
     seen: dict = {}
 
@@ -40,6 +48,7 @@ def test_dispatch_files_labeled_issue(monkeypatch) -> None:
         return Response()
 
     monkeypatch.setattr(requests, "post", post)
+    assert "Confirm dispatch" in tools.dispatch_coding_job("o/r", "Do things.")
     result = tools.dispatch_coding_job(
         "o/r", "Do things.", confirmed=True
     )
@@ -66,6 +75,9 @@ def test_dispatch_honors_executor_override(monkeypatch) -> None:
         return Response()
 
     monkeypatch.setattr(requests, "post", post)
+    assert "Confirm dispatch" in tools.dispatch_coding_job(
+        "o/r", "Do things.", executor="muse"
+    )
     tools.dispatch_coding_job(
         "o/r", "Do things.", executor="muse", confirmed=True
     )
@@ -74,7 +86,9 @@ def test_dispatch_honors_executor_override(monkeypatch) -> None:
 
 def test_dispatch_needs_token(monkeypatch) -> None:
     """Without GITHUB_TOKEN the tool fails soft, not loud."""
+    _github_env(monkeypatch)
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    assert "Confirm dispatch" in tools.dispatch_coding_job("o/r", "Do.")
     result = tools.dispatch_coding_job("o/r", "Do.", confirmed=True)
     assert "GITHUB_TOKEN" in result
 

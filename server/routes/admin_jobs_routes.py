@@ -11,39 +11,13 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from airunner_engine.api.routes.events import _rpc_register
+from extensions.auth.server.dependencies import require_superuser
 
 from projects.uwuchat.server.plane_events import emit as plane_emit
 
 router = APIRouter()
 
-
-def _resolve_superuser_dep():
-    """Return a dependency that requires superuser or loopback."""
-    # nosemgrep: auth-import-error-fallback (see round-7 review)
-    try:
-        from extensions.auth.server.dependencies import (
-            require_superuser,
-        )
-
-        return require_superuser
-    except ImportError:
-        pass
-
-    async def _loopback_only(request) -> int:
-        from airunner_engine.api.server import (
-            is_loopback_request,
-        )
-
-        if not is_loopback_request(request):
-            raise HTTPException(
-                status_code=403, detail="Admin access required",
-            )
-        return 0
-
-    return _loopback_only
-
-
-_superuser_dep = _resolve_superuser_dep()
+_superuser_dep = require_superuser
 
 
 # -- HTTP routes ------------------------------------------------------------

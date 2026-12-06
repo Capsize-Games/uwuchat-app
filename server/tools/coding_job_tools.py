@@ -18,8 +18,10 @@ Contract (consumer: Capsize-Games/headlesscode#67):
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
+import urllib.parse
 from typing import Annotated, Any
 
 import requests
@@ -27,6 +29,10 @@ import requests
 from airunner_engine.llm.core.tool_registry import ToolCategory, tool
 from airunner_engine.settings import AIRUNNER_LOG_LEVEL
 from airunner_engine.utils.application import get_logger
+from projects.uwuchat.server.tools.code_tools.launch_confirmation import (
+    consume_pending_confirmation,
+    mark_pending_confirmation,
+)
 
 logger = get_logger(__name__, AIRUNNER_LOG_LEVEL)
 
@@ -35,11 +41,71 @@ RUNNING_LABEL = "headlesscode:running"
 DONE_LABEL = "headlesscode:done"
 FAILED_LABEL = "headlesscode:failed"
 _DEFAULT_EXECUTOR = "loop"
+_REPO_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 
 
 def _github_token() -> str:
     """Return the GitHub token for job submission, or empty."""
     return os.environ.get("GITHUB_TOKEN", "")
+
+
+def _is_valid_repo_format(repo: str) -> bool:
+    """Return True when *repo* is a safe ``owner/name`` GitHub slug."""
+    cleaned = (repo or "").strip()
+    if not _REPO_RE.fullmatch(cleaned):
+        return False
+    owner, name = cleaned.split("/", 1)
+    return owner not in {".", ".."} and name not in {".", ".."}
+
+
+def _allowed_repos() -> set[str]:
+    """Return the configured set of GitHub repos allowed for coding jobs."""
+    raw = os.environ.get("UWUCHAT_CODING_JOB_ALLOWED_REPOS", "").strip()
+    repos = {
+        entry.strip()
+        for entry in re.split(r"[\s,]+", raw)
+        if entry.strip()
+    }
+    single = os.environ.get("UWUCHAT_CODING_JOB_REPO", "").strip()
+    if single:
+        repos.add(single)
+    return {r for r in repos if _is_valid_repo_format(r)}
+
+
+def _validate_repo(repo: str) -> tuple[str, str | None]:
+    """Validate *repo* syntax and server-side allowlist membership."""
+    cleaned = (repo or "").strip()
+    if not _is_valid_repo_format(cleaned):
+        return "", (
+            "Invalid repository format; expected owner/name without "
+            "traversal or special characters."
+        )
+    allowed = _allowed_repos()
+    if not allowed:
+        return "", (
+            "Coding job dispatch is disabled: "
+            "UWUCHAT_CODING_JOB_ALLOWED_REPOS is not configured."
+        )
+    if cleaned not in allowed:
+        return "", (
+            f"Repository '{cleaned}' is not in the configured allowed-repo list."
+        )
+    return cleaned, None
+
+
+def _dispatch_confirm_key(repo: str, task: str, executor: str) -> str:
+    """Build a deterministic server-side confirmation key for one job."""
+    account_id = ""
+    try:
+        from airunner_engine.data.tenant import get_account_id
+
+        acct = get_account_id()
+        if acct is not None:
+            account_id = str(acct)
+    except Exception:
+        pass
+    raw = f"coding-job:{account_id}:{repo}:{executor}:{task.strip()}"
+    return "job-" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:28]
 
 
 def _resolve_executor(executor: str | None) -> str:
@@ -52,12 +118,16 @@ def _resolve_executor(executor: str | None) -> str:
 def _parse_job_id(job_id: str) -> tuple[str, int] | None:
     """Parse an issue URL or owner/repo#num into (repo, number)."""
     match = re.search(
-        r"github\.com/([^/\s]+/[^/\s#]+)/issues/(\d+)", job_id
+        r"github\.com/([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)/issues/(\d+)",
+        job_id,
     )
-    if match:
+    if match and _is_valid_repo_format(match.group(1)):
         return match.group(1), int(match.group(2))
-    match = re.match(r"\s*([^/\s]+/[^/\s#]+)#(\d+)\s*$", job_id)
-    if match:
+    match = re.match(
+        r"\s*([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)#(\d+)\s*$",
+        job_id,
+    )
+    if match and _is_valid_repo_format(match.group(1)):
         return match.group(1), int(match.group(2))
     return None
 
@@ -113,22 +183,45 @@ def dispatch_coding_job(
     """File a headlesscode job issue and return its URL promptly."""
     if not task.strip():
         return "I need a task description before dispatching a job."
+    repo_clean, repo_error = _validate_repo(repo)
+    if repo_error is not None:
+        return repo_error
+    chosen = _resolve_executor(executor)
+    idem_key = _dispatch_confirm_key(repo_clean, task, chosen)
     if not confirmed:
+        try:
+            mark_pending_confirmation(idem_key)
+        except Exception as exc:
+            logger.warning("Failed to record job confirmation token: %s", exc)
+            return "Job dispatch confirmation store is unavailable."
         return (
             "Confirm dispatch? Reply to proceed and I will file the "
-            f"job issue on {repo.strip()}."
+            f"job issue on {repo_clean}."
+        )
+    try:
+        has_pending = consume_pending_confirmation(idem_key)
+    except Exception as exc:
+        logger.warning("Failed to verify job confirmation token: %s", exc)
+        has_pending = False
+    if not has_pending:
+        return (
+            "CONFIRM_REQUIRED: I can't dispatch that job yet — ask the "
+            "user to confirm first by calling dispatch_coding_job with "
+            "confirmed=false."
         )
     token = _github_token()
     if not token:
         return "Job dispatch needs GITHUB_TOKEN on the server."
-    chosen = _resolve_executor(executor)
+    owner, repo_name = repo_clean.split("/", 1)
+    safe_owner = urllib.parse.quote(owner, safe="")
+    safe_repo = urllib.parse.quote(repo_name, safe="")
     body = (
         f"## Task\n\n{task.strip()}\n\n## Executor\n\n{chosen}\n\n"
         "## Submitted-by\n\nUwUChat dispatch_coding_job.\n"
     )
     try:
         response = requests.post(
-            f"https://api.github.com/repos/{repo.strip()}/issues",
+            f"https://api.github.com/repos/{safe_owner}/{safe_repo}/issues",
             headers={"Authorization": f"Bearer {token}"},
             json={
                 "title": f"[headlesscode-job] {task.strip()[:80]}",
@@ -172,13 +265,19 @@ def coding_job_status(
     parsed = _parse_job_id(job_id)
     if parsed is None:
         return "Give the job id as an issue URL or owner/repo#num."
+    repo, number = parsed
+    repo_clean, repo_error = _validate_repo(repo)
+    if repo_error is not None:
+        return repo_error
     token = _github_token()
     if not token:
         return "Job status needs GITHUB_TOKEN on the server."
-    repo, number = parsed
+    owner, repo_name = repo_clean.split("/", 1)
+    safe_owner = urllib.parse.quote(owner, safe="")
+    safe_repo = urllib.parse.quote(repo_name, safe="")
     try:
         response = requests.get(
-            f"https://api.github.com/repos/{repo}/issues/{number}",
+            f"https://api.github.com/repos/{safe_owner}/{safe_repo}/issues/{number}",
             headers={"Authorization": f"Bearer {token}"},
             timeout=30,
         )
@@ -189,4 +288,4 @@ def coding_job_status(
     issue = response.json()
     status = _issue_status(issue)
     url = issue.get("html_url", "")
-    return f"Job {repo}#{number} is {status}. Details: {url}."
+    return f"Job {repo_clean}#{number} is {status}. Details: {url}."

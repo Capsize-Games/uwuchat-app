@@ -35,7 +35,7 @@ def configure(origin: str, base_path: Path, issuer: str | None = None) -> None:
     os.environ.pop("UWUCHAT_TOKEN", None)
     global _BASE_PATH, _OIDC_ISSUER
     _BASE_PATH = base_path
-    _OIDC_ISSUER = issuer or origin
+    _OIDC_ISSUER = issuer or ""
 
 
 def execute(action: str, values: dict[str, Any],
@@ -148,6 +148,8 @@ def _capsize_unlink(values: dict[str, Any]) -> dict[str, Any]:
 
 
 def _capsize_access(scopes: set[str], allow_auth: bool) -> dict[str, Any]:
+    if not _OIDC_ISSUER:
+        raise RuntimeError("Capsize sign-in is disabled for this server")
     return access_session(_BASE_PATH, _OIDC_ISSUER, scopes, allow_auth)
 
 

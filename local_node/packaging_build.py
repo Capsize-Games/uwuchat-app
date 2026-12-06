@@ -109,8 +109,9 @@ def _copy_project(repo: Path, bundle: Path) -> None:
 
 
 def _copy_legal(repo: Path, bundle: Path) -> None:
-    """Copy AGPL ``LICENSE`` + ``LICENSING.md`` into ``legal/``."""
-    source_dir = repo / "projects" / "uwuchat"
+    """Copy Apache-2.0 ``LICENSE`` + ``LICENSING.md`` into ``legal/``."""
+    candidate = repo / "projects" / "uwuchat"
+    source_dir = candidate if candidate.is_dir() else repo
     (bundle / "legal").mkdir(parents=True, exist_ok=True)
     for relative in LEGAL_PATHS:
         source = source_dir / Path(relative).name

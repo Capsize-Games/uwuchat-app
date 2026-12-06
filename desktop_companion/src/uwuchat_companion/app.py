@@ -19,6 +19,7 @@ from .local_node import (
     node_is_up,
 )
 from .node_wait import NodeWaitWindow
+from .oidc_config import resolve_oidc_issuer
 from .origin import default_api_origin, normalize_origin
 from .profile import resolve_base_path
 from .selftest import run_self_test
@@ -62,7 +63,7 @@ def _add_api_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--oidc-issuer",
-        help="Capsize issuer; defaults to the API origin.",
+        help="Capsize issuer; discovered from /api/v1/auth/capsize/config if omitted.",
     )
 def _add_command_arguments(commands) -> None:
     for command in ("toggle", "background", "quit"):
@@ -78,8 +79,9 @@ def main(argv: list[str] | None = None) -> int:
     origins = _parse_origins(raw_origin, args.api_origin)
     if not origins:
         return 2
+    explicit_issuer = bool(args.oidc_issuer)
     issuer = _parse_issuer(args.oidc_issuer, origins[1])
-    if not issuer:
+    if issuer is None:
         return 2
     if os.name == "posix":
         os.umask(0o077)
@@ -87,12 +89,12 @@ def main(argv: list[str] | None = None) -> int:
     QCoreApplication.setApplicationName("UwUchat")
     command = next((name for name in ("toggle", "background", "quit")
                     if getattr(args, name)), "show")
-    return _run_window(*origins, issuer, command)
+    return _run_window(*origins, issuer, command, explicit_issuer)
 
 
-def _parse_issuer(value: str | None, fallback: str) -> str | None:
+def _parse_issuer(value: str | None, api_origin: str) -> str | None:
     try:
-        return normalize_origin(value) if value else fallback
+        return resolve_oidc_issuer(value, api_origin)
     except ValueError as error:
         print(f"Invalid OIDC issuer: {error}", file=sys.stderr)
         return None
@@ -115,7 +117,8 @@ def _parse_origins(
 
 
 def _run_window(
-    origin: str, api_origin: str, issuer: str, command: str
+    origin: str, api_origin: str, issuer: str, command: str,
+    explicit_issuer: bool = False,
 ) -> int:
     app = QApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(False)
@@ -130,11 +133,11 @@ def _run_window(
     theme_name = selected_theme(base_path)
     apply_theme(app, theme_name)
     return _serve_window(app, origin, api_origin, issuer,
-                         base_path, command, theme_name)
+                         base_path, command, theme_name, explicit_issuer)
 
 
 def _serve_window(app, origin, api_origin, issuer, base_path, command,
-                  theme_name: str = "UwU") -> int:
+                  theme_name: str = "UwU", explicit_issuer: bool = False) -> int:
     instance = CompanionInstance(base_path)
     try:
         if not instance.start_or_send(command):
@@ -146,7 +149,7 @@ def _serve_window(app, origin, api_origin, issuer, base_path, command,
         return 0
     keep: list[object] = []
     _open_when_ready(app, instance, keep, origin, api_origin,
-                     issuer, base_path, command, theme_name)
+                     issuer, base_path, command, theme_name, explicit_issuer)
     return app.exec()
 
 
@@ -169,11 +172,17 @@ def _follow_found(
 def _open_when_ready(app: QApplication, instance: CompanionInstance,
                      keep: list[object], origin: str, api_origin: str,
                      issuer: str, base_path: Path, command: str,
-                     theme_name: str) -> None:
+                     theme_name: str, explicit_issuer: bool = False) -> None:
     def open_main(found: str = "") -> None:
-        spot = _follow_found(origin, api_origin, issuer, found)
-        _open_main_window(app, instance, keep, *spot, base_path,
-                          command, theme_name)
+        new_origin, new_api_origin, resolved_issuer = _follow_found(
+            origin, api_origin, issuer, found
+        )
+        if not explicit_issuer:
+            resolved_issuer = resolve_oidc_issuer(None, new_api_origin)
+        _open_main_window(
+            app, instance, keep, new_origin, new_api_origin,
+            resolved_issuer, base_path, command, theme_name,
+        )
 
     if not _needs_wait(api_origin):
         open_main()

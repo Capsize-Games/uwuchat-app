@@ -1,7 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import LandingPage from "../client/components/landing/LandingPage";
-import "../../../extensions/auth/client/components/auth.scss";
+import "@extensions/auth/client/components/auth.scss";
 import "./review.css";
 
 function DestinationNotice() {

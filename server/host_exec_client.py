@@ -22,6 +22,8 @@ from airunner_engine.conf import settings
 logger = logging.getLogger(__name__)
 
 _TIMEOUT_SECONDS = 60.0
+_MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+_RECV_CHUNK_BYTES = 65536
 
 
 def _socket_path() -> str:
@@ -47,6 +49,32 @@ def _token() -> str:
     )
 
 
+def _recv_framed(
+    conn: socket.socket,
+    max_bytes: int = _MAX_RESPONSE_BYTES,
+) -> bytes:
+    """Read newline- or EOF-delimited JSON response up to *max_bytes*."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = conn.recv(_RECV_CHUNK_BYTES)
+        if not chunk:
+            break
+        nl_idx = chunk.find(b"\n")
+        if nl_idx != -1:
+            part = chunk[:nl_idx]
+            total += len(part)
+            if total > max_bytes:
+                raise ValueError("host executor response exceeded max size")
+            chunks.append(part)
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise ValueError("host executor response exceeded max size")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 def _send(payload: dict[str, Any]) -> dict[str, Any]:
     """Send one JSON request to the host agent and read the response."""
     payload = dict(payload)
@@ -55,7 +83,10 @@ def _send(payload: dict[str, Any]) -> dict[str, Any]:
         conn.settimeout(_TIMEOUT_SECONDS)
         conn.connect(_socket_path())
         conn.sendall((json.dumps(payload) + "\n").encode("utf-8"))
-        data = conn.recv(65536)
+        try:
+            data = _recv_framed(conn)
+        except ValueError as exc:
+            return {"status": "error", "output": str(exc)}
     if not data:
         return {"status": "error", "output": "no response from host executor"}
     try:

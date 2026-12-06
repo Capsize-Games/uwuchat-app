@@ -84,13 +84,10 @@ def _host_exec_result(command: str, user: Any) -> str:
 
 
 def _matches_policy(command: str, policy) -> bool:
-    """Return True when a command is whitelisted/allow-always'd."""
-    for pattern in policy.whitelist + policy.allow_always:
-        if not pattern:
-            continue
-        if pattern in command or command.startswith(pattern):
-            return True
-    return False
+    """Return True when a command is whitelisted/allow-always'd via strict argv."""
+    from projects.uwuchat.server.host_exec_policy import matches_policy
+
+    return matches_policy(command, policy)
 
 
 def _dispatch_host(command: str, execute_fn) -> str:
@@ -173,13 +170,38 @@ def _resolve_workspace(
     if projects:  # pragma: no cover - unreachable defensive branch
         repo_path = projects[0].repo_path
 
-    if _workspace_is_stale(workspace) and repo_path:
-        hint += (
-            "[Note: the disposable worktree is empty/stale — falling "
-            f"back to the primary checkout at '{repo_path}'.]\n"
+    if _workspace_is_stale(workspace):
+        return (
+            "Refusing to run in a stale/empty workspace worktree without "
+            "falling back to the primary checkout. Re-register the project "
+            "while the headlesscode dashboard is running."
         )
-        workspace = repo_path
     return real_name, workspace, hint, repo_path
+
+
+def _require_code_tool_access(user: Any, user_id: int) -> str | None:
+    """Enforce superuser and Local Node / opted-in hosted gating."""
+    from projects.uwuchat.server.headlesscode_service import (
+        HeadlesscodeError,
+        require_headlesscode_enabled,
+    )
+
+    is_super = bool(getattr(user, "is_superuser", False))
+    if not is_super:
+        try:
+            from extensions.auth.server.models import Account
+
+            acct = Account.objects.get(user_id)
+            is_super = bool(acct is not None and getattr(acct, "is_superuser", False))
+        except Exception:
+            is_super = False
+    if not is_super:
+        return "Refused: code tools require a superuser account."
+    try:
+        require_headlesscode_enabled()
+    except HeadlesscodeError as exc:
+        return f"Refused: {exc.message}"
+    return None
 
 
 def call_tool(agent: Any, project_name: str, name: str, args: dict) -> str:
@@ -188,11 +210,25 @@ def call_tool(agent: Any, project_name: str, name: str, args: dict) -> str:
     user_id = getattr(user, "id", None) if user else None
     if not user_id:
         return unregistered_message(project_name, 0)
+    denied = _require_code_tool_access(user, user_id)
+    if denied is not None:
+        return denied
     resolved = _resolve_workspace(user_id, project_name)
     if isinstance(resolved, str):
         return resolved
     _real_name, workspace, hint, repo_path = resolved
     from projects.uwuchat.server.headlesscode_client import execute_tool
+    from projects.uwuchat.server.headlesscode_service import (
+        HeadlesscodeError,
+        canonicalize_allowed_path,
+    )
+
+    try:
+        workspace = canonicalize_allowed_path(
+            user_id, workspace, include_worktree_root=True,
+        )
+    except HeadlesscodeError as exc:
+        return f"Refused: {exc.message}"
 
     if name in {"search_replace", "edit_file"}:
         expanded = _expand_credential_edit(args, workspace, repo_path)
@@ -210,7 +246,7 @@ def call_tool(agent: Any, project_name: str, name: str, args: dict) -> str:
             return _host_exec_result(command, user)
 
     try:
-        result = run_async(execute_tool(workspace, name, args))
-    except (httpx.HTTPError, OSError) as exc:
+        result = run_async(execute_tool(workspace, name, args, account_id=user_id))
+    except (httpx.HTTPError, OSError, RuntimeError) as exc:
         return f"Tool error: {exc}"
     return hint + str(result.get("content") or "")
