@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import logging
 import os
+import re
+import urllib.parse
 from typing import Any
 
 import httpx
@@ -28,6 +30,8 @@ logger = logging.getLogger(__name__)
 
 _TIMEOUT_SECONDS = 30.0
 _DEFAULT_DASHBOARD_URL = "http://127.0.0.1:4390"
+_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+_TRUTHY = frozenset({"1", "true", "yes", "on"})
 
 
 def _dashboard_url() -> str:
@@ -48,31 +52,82 @@ def _bearer_token() -> str:
     return token.strip()
 
 
-def _headers() -> dict[str, str]:
-    """Return auth headers; empty when no token is configured."""
+def _allow_insecure_local_dev() -> bool:
+    """Return True only when explicit local-dev token bypass is enabled."""
+    val = os.environ.get("HEADLESSCODE_ALLOW_INSECURE_LOCAL_DEV", "").strip()
+    return val.lower() in _TRUTHY
+
+
+def _tenant_context(
+    account_id: int | None = None,
+    tenant_key: str | None = None,
+) -> tuple[int | None, str]:
+    """Resolve current account_id and tenant_key for upstream scoping."""
+    resolved_account = account_id
+    resolved_tenant = tenant_key or ""
+    try:
+        from airunner_engine.data.tenant import get_account_id, get_tenant_key
+
+        if resolved_account is None:
+            resolved_account = get_account_id()
+        if not resolved_tenant:
+            resolved_tenant = get_tenant_key() or ""
+    except Exception:
+        pass
+    return resolved_account, str(resolved_tenant)
+
+
+def _headers(
+    account_id: int | None = None,
+    tenant_key: str | None = None,
+) -> dict[str, str]:
+    """Return auth + tenant headers; fail closed without token unless opted out."""
     token = _bearer_token()
+    if not token and not _allow_insecure_local_dev():
+        raise RuntimeError(
+            "HEADLESSCODE_DASHBOARD_TOKEN must be configured before calling "
+            "the headlesscode dashboard"
+        )
+    headers: dict[str, str] = {}
     if token:
-        return {"Authorization": f"Bearer {token}"}
-    return {}
+        headers["Authorization"] = f"Bearer {token}"
+    resolved_account, resolved_tenant = _tenant_context(account_id, tenant_key)
+    if resolved_tenant:
+        headers["X-Uwuchat-Tenant"] = resolved_tenant
+    if resolved_account is not None:
+        headers["X-Uwuchat-Account-Id"] = str(resolved_account)
+    return headers
 
 
-async def list_projects() -> list[dict[str, Any]]:
-    """Return the dashboard's registered-project entries.
+def _validate_session_id(session_id: str) -> str:
+    """Validate and URL-encode a headlesscode session_id path segment."""
+    if not isinstance(session_id, str) or not _SESSION_ID_RE.fullmatch(session_id):
+        raise ValueError("Invalid headlesscode session_id")
+    return urllib.parse.quote(session_id, safe="")
 
-    Each entry carries the dashboard's view of the project: ``key``,
-    ``path`` (filesystem path), ``registered``, ``exists``, and —
-    since Phase 1 of plans/uwuchat-host-executor-with-consent.md —
-    ``gitOwnerName`` (the GitHub "owner/name" from the repo's origin
-    remote, e.g. ``<your-org>/airunnerweb``).  This is the
-    authoritative owner source for ``gh`` because only the dashboard
-    (which manages the worktrees) can read the git remote.
-    """
-    body = await _get("/api/projects", params={"all": "1"})
+
+async def list_projects(
+    *,
+    account_id: int | None = None,
+    tenant_key: str | None = None,
+) -> list[dict[str, Any]]:
+    """Return the dashboard's registered-project entries."""
+    body = await _get(
+        "/api/projects",
+        params={"all": "1"},
+        account_id=account_id,
+        tenant_key=tenant_key,
+    )
     return list(body.get("projects") or [])
 
 
 async def start_session(
-    repo: str, task: str, mode: str | None = None
+    repo: str,
+    task: str,
+    mode: str | None = None,
+    *,
+    account_id: int | None = None,
+    tenant_key: str | None = None,
 ) -> dict[str, Any]:
     """Launch a detached headlesscode session for *repo* and *task*.
 
@@ -81,115 +136,178 @@ async def start_session(
     payload: dict[str, Any] = {"repo": repo, "task": task}
     if mode:
         payload["mode"] = mode
-    return await _post("/api/session/start", json=payload)
+    return await _post(
+        "/api/session/start",
+        json=payload,
+        account_id=account_id,
+        tenant_key=tenant_key,
+    )
 
 
 async def get_session_events(
-    session_id: str, repo: str, since: int = 0
+    session_id: str,
+    repo: str,
+    since: int = 0,
+    *,
+    account_id: int | None = None,
+    tenant_key: str | None = None,
 ) -> dict[str, Any]:
     """Return *session_id*'s events newer than offset *since*.
 
     Returns the dashboard's ``{sessionId, events, nextOffset}`` body.
     """
+    safe_id = _validate_session_id(session_id)
     params: dict[str, Any] = {"since": since, "repo": repo}
     return await _get(
-        f"/api/session/{session_id}/events", params=params
+        f"/api/session/{safe_id}/events",
+        params=params,
+        account_id=account_id,
+        tenant_key=tenant_key,
     )
 
 
-async def pause_session(session_id: str, repo: str) -> dict[str, Any]:
+async def pause_session(
+    session_id: str,
+    repo: str,
+    *,
+    account_id: int | None = None,
+    tenant_key: str | None = None,
+) -> dict[str, Any]:
     """Pause *session_id* between iterations."""
+    safe_id = _validate_session_id(session_id)
     return await _post(
-        f"/api/session/{session_id}/pause",
+        f"/api/session/{safe_id}/pause",
         params={"repo": repo},
+        account_id=account_id,
+        tenant_key=tenant_key,
     )
 
 
-async def resume_session(session_id: str, repo: str) -> dict[str, Any]:
+async def resume_session(
+    session_id: str,
+    repo: str,
+    *,
+    account_id: int | None = None,
+    tenant_key: str | None = None,
+) -> dict[str, Any]:
     """Resume a paused *session_id*."""
+    safe_id = _validate_session_id(session_id)
     return await _post(
-        f"/api/session/{session_id}/resume",
+        f"/api/session/{safe_id}/resume",
         params={"repo": repo},
+        account_id=account_id,
+        tenant_key=tenant_key,
     )
 
 
-async def stop_session(session_id: str, repo: str) -> dict[str, Any]:
+async def stop_session(
+    session_id: str,
+    repo: str,
+    *,
+    account_id: int | None = None,
+    tenant_key: str | None = None,
+) -> dict[str, Any]:
     """Terminate *session_id*; it cannot be resumed afterwards."""
+    safe_id = _validate_session_id(session_id)
     return await _post(
-        f"/api/session/{session_id}/stop",
+        f"/api/session/{safe_id}/stop",
         params={"repo": repo},
+        account_id=account_id,
+        tenant_key=tenant_key,
     )
 
 
 async def answer_session(
-    session_id: str, answer: str, repo: str
+    session_id: str,
+    answer: str,
+    repo: str,
+    *,
+    account_id: int | None = None,
+    tenant_key: str | None = None,
 ) -> dict[str, Any]:
     """Answer *session_id*'s escalated ask_followup_question."""
+    safe_id = _validate_session_id(session_id)
     return await _post(
-        f"/api/session/{session_id}/answer",
+        f"/api/session/{safe_id}/answer",
         json={"answer": answer},
         params={"repo": repo},
+        account_id=account_id,
+        tenant_key=tenant_key,
     )
 
 
 async def message_session(
-    session_id: str, text: str, repo: str
+    session_id: str,
+    text: str,
+    repo: str,
+    *,
+    account_id: int | None = None,
+    tenant_key: str | None = None,
 ) -> dict[str, Any]:
     """Inject *text* as a user message into running *session_id*.
 
     headlesscode's policy is overwrite-with-latest: a second injection
     before the first is picked up silently replaces it (no queue).
     """
+    safe_id = _validate_session_id(session_id)
     return await _post(
-        f"/api/session/{session_id}/message",
+        f"/api/session/{safe_id}/message",
         json={"text": text},
         params={"repo": repo},
+        account_id=account_id,
+        tenant_key=tenant_key,
     )
 
 
-async def ensure_worktree(repo: str) -> str:
+async def ensure_worktree(
+    repo: str,
+    *,
+    account_id: int | None = None,
+    tenant_key: str | None = None,
+) -> str:
     """Return the disposable worktree path *repo*'s sessions should run
     against, creating it on the dashboard's side if needed.
-
-    Called once at project registration (see headlesscode_service.py's
-    create_project/update_project), not per-launch — the caller stores
-    the result and reuses it for every session/poll/pause/resume/
-    message operation on that project. Raises on any dashboard error
-    (including a 501 when ``HEADLESSCODE_DASHBOARD_WORKTREE_ROOT``
-    isn't configured); callers fall back to *repo* itself rather than
-    blocking registration on the dashboard's availability.
     """
-    body = await _post("/api/projects/ensure-worktree", json={"repo": repo})
+    body = await _post(
+        "/api/projects/ensure-worktree",
+        json={"repo": repo},
+        account_id=account_id,
+        tenant_key=tenant_key,
+    )
     return str(body["workspace"])
 
 
 async def execute_tool(
-    workspace: str, name: str, args: dict[str, Any],
+    workspace: str,
+    name: str,
+    args: dict[str, Any],
+    *,
+    account_id: int | None = None,
+    tenant_key: str | None = None,
 ) -> dict[str, Any]:
-    """Run one headlesscode executor tool synchronously and return the result.
-
-    ``name``/``args`` are passed straight through to the dashboard's
-    ``POST /api/tool/execute`` (see headlesscode's ``tool-exec.ts``) —
-    the tool set, argument schemas, permission gating, and workspace
-    path safety are all implemented harness-side. Returns the
-    dashboard body ``{ok, isError, content}``. Raises on transport or
-    HTTP errors, like every other client method.
-    """
+    """Run one headlesscode executor tool synchronously and return the result."""
     return await _post(
         "/api/tool/execute",
         json={"workspace": workspace, "name": name, "args": args},
+        account_id=account_id,
+        tenant_key=tenant_key,
     )
 
 
 async def _get(
-    url: str, params: dict[str, Any] | None = None
+    url: str,
+    params: dict[str, Any] | None = None,
+    *,
+    account_id: int | None = None,
+    tenant_key: str | None = None,
 ) -> dict[str, Any]:
     """Perform one authenticated GET and return the JSON body."""
+    headers = _headers(account_id=account_id, tenant_key=tenant_key)
     async with httpx.AsyncClient(timeout=_TIMEOUT_SECONDS) as client:
         resp = await client.get(
             _dashboard_url() + url,
             params=params,
-            headers=_headers(),
+            headers=headers,
         )
         resp.raise_for_status()
         return resp.json()
@@ -200,14 +318,17 @@ async def _post(
     *,
     json: dict[str, Any] | None = None,
     params: dict[str, Any] | None = None,
+    account_id: int | None = None,
+    tenant_key: str | None = None,
 ) -> dict[str, Any]:
     """Perform one authenticated POST and return the JSON body."""
+    headers = _headers(account_id=account_id, tenant_key=tenant_key)
     async with httpx.AsyncClient(timeout=_TIMEOUT_SECONDS) as client:
         resp = await client.post(
             _dashboard_url() + url,
             json=json,
             params=params,
-            headers=_headers(),
+            headers=headers,
         )
         resp.raise_for_status()
         return resp.json()

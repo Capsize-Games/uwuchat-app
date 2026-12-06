@@ -42,7 +42,7 @@ class _TestAccount:
     tenant_schema: str
 
 
-def _make_account() -> _TestAccount:
+def _make_account(is_superuser: bool = True) -> _TestAccount:
     """Create a test Account (plus its tenant User row) and return it."""
     with public_session_scope() as session:
         acct = Account(
@@ -51,6 +51,7 @@ def _make_account() -> _TestAccount:
             password_hash="unused",
             tenant_schema=f"tenant_{uuid.uuid4().hex}",
             auth_provider=ModelService.LOCAL.value,
+            is_superuser=is_superuser,
         )
         session.add(acct)
         session.flush()
@@ -68,6 +69,19 @@ def _make_account() -> _TestAccount:
         session.add(User(id=result.id, username=f"u_{result.id}"))
         session.commit()
     return result
+
+
+def _setup_local_hc_env(monkeypatch) -> None:
+    """Configure Local Node + allowed workspace root + mocked worktree."""
+    from projects.uwuchat.server import headlesscode_client
+
+    monkeypatch.setenv("AIRUNNER_OFFLINE_MODE", "1")
+    monkeypatch.setenv("HEADLESSCODE_ALLOWED_ROOT", "/srv")
+
+    async def _fake_worktree(repo_path: str, **_kw) -> str:
+        return f"{repo_path}-worktree"
+
+    monkeypatch.setattr(headlesscode_client, "ensure_worktree", _fake_worktree)
 
 
 def _client() -> TestClient:
@@ -111,8 +125,9 @@ def test_endpoints_require_auth(_db: str) -> None:
     assert c.delete(f"{PREFIX}/projects/1").status_code == 401
 
 
-def test_project_crud_roundtrip(_db: str) -> None:
+def test_project_crud_roundtrip(_db: str, monkeypatch) -> None:
     """Create → list → update → soft-delete lifecycle works."""
+    _setup_local_hc_env(monkeypatch)
     acct = _make_account()
     c = _client()
     body = {
@@ -147,26 +162,28 @@ def test_project_crud_roundtrip(_db: str) -> None:
     assert after.json()["projects"] == []
 
 
-def test_create_project_duplicate_name_conflicts(_db: str) -> None:
+def test_create_project_duplicate_name_conflicts(_db: str, monkeypatch) -> None:
     """Duplicate names for one account -> 409."""
+    _setup_local_hc_env(monkeypatch)
     acct = _make_account()
     c = _client()
     _seed_project(acct, name="acme-web")
     resp = c.post(
         f"{PREFIX}/projects",
-        json={"name": "acme-web", "repo_path": "/x",
-              "workspace_root": "/x"},
+        json={"name": "acme-web", "repo_path": "/srv/x",
+              "workspace_root": "/srv/x"},
         headers=_headers(acct),
     )
     assert resp.status_code == 409
 
 
-def test_create_project_blank_fields_rejected(_db: str) -> None:
+def test_create_project_blank_fields_rejected(_db: str, monkeypatch) -> None:
     """Missing/blank fields -> 400."""
+    _setup_local_hc_env(monkeypatch)
     acct = _make_account()
     resp = _client().post(
         f"{PREFIX}/projects",
-        json={"name": "   ", "repo_path": "/x", "workspace_root": "/x"},
+        json={"name": "   ", "repo_path": "/srv/x", "workspace_root": "/srv/x"},
         headers=_headers(acct),
     )
     assert resp.status_code == 400

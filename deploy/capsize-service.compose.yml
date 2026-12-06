@@ -43,7 +43,7 @@ services:
       CAPSIZE_AVATAR_DIR: /var/lib/capsize/avatars
     volumes:
       - capsize_identity_local_data:/var/lib/capsize
-      - ${CAPSIZE_OIDC_CLIENTS_FILE:-./projects/uwuchat/deploy/oidc-clients.json}:/etc/capsize/oidc/clients.json:ro
+      - ${CAPSIZE_OIDC_CLIENTS_FILE:-./deploy/oidc-clients.json}:/etc/capsize/oidc/clients.json:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 10s
@@ -57,7 +57,7 @@ services:
     ports:
       - "127.0.0.1:${CAPSIZE_SERVICE_PORT:-18080}:8080"
     volumes:
-      - ./projects/uwuchat/deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
     depends_on:
       capsize-identity:
         condition: service_healthy

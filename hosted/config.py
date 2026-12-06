@@ -38,6 +38,18 @@ class UwuchatHostedExtension(ExtensionConfig):
     autodiscover_models = False
     autodiscover_middleware = False
 
+    def ready(self) -> None:
+        """Register hosted code-credit hooks with core UwUChat."""
+        from projects.uwuchat.server.code_credits_hooks import (
+            register_code_credits_hooks,
+        )
+        from projects.uwuchat_hosted.server.code_credits_service import (
+            debit_session_usage,
+            has_credits,
+        )
+
+        register_code_credits_hooks(has_credits, debit_session_usage)
+
     def route_specs(self) -> list[tuple]:
         """Return the hosted routers' specs for registration."""
         prefix = "projects.uwuchat_hosted.server"

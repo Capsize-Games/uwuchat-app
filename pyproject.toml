@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "uwuchat"
+version = "0.1.0"
+description = "UwUChat standalone web server, local node, and hosted extension"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dependencies = [
+    "celery>=5.4,<6",
+    "fastapi>=0.115,<1",
+    "httpx>=0.27,<1",
+    "pydantic>=2.7,<3",
+    "python-multipart>=0.0.9,<1",
+    "requests>=2.32,<3",
+    "sqlalchemy>=2.0,<3",
+    "uvicorn>=0.30,<1",
+]
+
+[project.optional-dependencies]
+hosted = [
+    "pyjwt[crypto]>=2.10,<3",
+]
+local-node = [
+    "uvicorn>=0.30,<1",
+]
+dev = [
+    "pytest>=8.0,<10",
+    "httpx>=0.27,<1",
+]
+
+[project.scripts]
+uwuchat-local-node = "projects.uwuchat.local_node.__main__:main"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.package-dir]
+"projects.uwuchat" = "."
+"projects.uwuchat_hosted" = "hosted"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["server*", "local_node*", "hooks*", "hosted*"]
+
+[tool.pytest.ini_options]
+testpaths = ["server/tests"]
+pythonpath = ["."]

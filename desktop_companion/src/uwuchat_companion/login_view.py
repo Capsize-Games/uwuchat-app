@@ -18,6 +18,7 @@ class LoginView(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
+        self._capsize_enabled = True
         self.identifier = QLineEdit()
         self.identifier.setPlaceholderText("Email or username")
         self.identifier.setClearButtonEnabled(True)
@@ -90,10 +91,15 @@ class LoginView(QWidget):
         if identifier and not self.identifier.text():
             self.identifier.setText(identifier)
 
+    def set_capsize_enabled(self, enabled: bool) -> None:
+        self._capsize_enabled = bool(enabled)
+        self.capsize.setVisible(self._capsize_enabled)
+        self.capsize.setEnabled(self._capsize_enabled)
+
     def set_busy(self, busy: bool) -> None:
         self.sign_in.setEnabled(not busy)
         self.recover.setEnabled(not busy)
-        self.capsize.setEnabled(not busy)
+        self.capsize.setEnabled(not busy and self._capsize_enabled)
         self.status.setText("Signing in…" if busy else "")
 
     def show_error(self, message: str) -> None:

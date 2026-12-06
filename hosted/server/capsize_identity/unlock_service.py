@@ -19,24 +19,20 @@ from extensions.auth.server.jwt import (
 from extensions.auth.server.models import Account
 from extensions.auth.server.passwords import verify_password
 from extensions.auth.server.storage import public_session
-from projects.uwuchat_hosted.server.capsize_identity.client_keys_service import (
-    unlock_client_keys,
-)
+from projects.uwuchat.server.client_keys_service import has_client_keys
 
 
 def unlock_encryption(account_id: int, password: str) -> dict:
-    """Unlock via A3 client keys when migrated, else the password.
+    """Unlock legacy password-wrapped accounts; refuse A3 migrated accounts.
 
-    On the Local Node, a migrated account unlocks with its
-    client-held unlock secret — never verified as the login
-    credential. Others keep the password-envelope flow exactly.
+    Accounts migrated to A3 client keys unwrap their DEK strictly on
+    device and never submit unlock secrets over HTTP.
     """
-    from airunner_engine.conf.env_flags import is_offline_mode
-
-    if is_offline_mode():
-        client_tokens = unlock_client_keys(account_id, password)
-        if client_tokens is not None:
-            return client_tokens
+    if has_client_keys(account_id):
+        raise HTTPException(
+            409,
+            "Account uses client-side keys; unlock locally on device",
+        )
     with public_session() as session:
         account = _account_with_envelope(session, account_id, password)
         dek = _unwrap_account_dek(account, password)

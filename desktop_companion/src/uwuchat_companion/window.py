@@ -44,9 +44,11 @@ class CompanionWindow(CompanionIdentityActions, CompanionWindowLifecycle, QMainW
     def __init__(self, origin: str, api_origin: str, base_path: Path,
                  issuer: str | None = None, theme_name: str = "UwU") -> None:
         super().__init__()
+        self._oidc_enabled = bool(issuer)
         self._initialize_state(base_path, theme_name, api_origin)
         configure(api_origin, base_path, issuer)
         self._build_window()
+        self.login_view.set_capsize_enabled(self._oidc_enabled)
         self.topmost_action.setChecked(stay_on_top(base_path))
         self.chat_view.set_profile_picture(profile_picture_data_url(base_path))
         self.chat_view.set_response_settings(response_settings(base_path))

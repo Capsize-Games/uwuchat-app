@@ -61,7 +61,11 @@ def venv_python(venv_dir: Path) -> Path:
 
 def install_inputs(python: Path, packaging: Path, root: Path) -> None:
     _pip(python, "install", "-r", str(packaging / "requirements-build.txt"))
-    _pip(python, "install", str(root / "packages" / "uwuchat-api-client"))
+    api_client = os.environ.get("UWUCHAT_API_CLIENT_PATH", "").strip()
+    if api_client:
+        _pip(python, "install", api_client)
+    elif (root / "packages" / "uwuchat-api-client").is_dir():
+        _pip(python, "install", str(root / "packages" / "uwuchat-api-client"))
     _pip(python, "install", str(packaging.parent))
 
 

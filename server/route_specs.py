@@ -172,4 +172,14 @@ ROUTE_SPECS: list[tuple] = [
         },
         [],
     ),
+    # A3 zero-knowledge client-keys wrapped-DEK blob endpoints + public OIDC config.
+    (
+        "uwuchat_client_keys",
+        "projects.uwuchat.server.routes.client_keys_routes",
+        {
+            "prefix": "/api/v1/auth/capsize",
+            "tags": ["client-keys"],
+        },
+        [],
+    ),
 ]

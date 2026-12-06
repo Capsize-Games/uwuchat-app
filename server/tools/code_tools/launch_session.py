@@ -21,8 +21,10 @@ from typing import Annotated, Any
 from airunner_engine.data.tenant import get_account_id, get_tenant_key
 from airunner_engine.llm.core.tool_registry import ToolCategory, tool
 
-from projects.uwuchat_hosted.server.code_credits_service import (
-    has_credits,
+from projects.uwuchat.server.code_credits_hooks import has_credits
+from projects.uwuchat.server.headlesscode_service import (
+    HeadlesscodeError,
+    require_headlesscode_enabled,
 )
 from projects.uwuchat.server.models.headlesscode_project import (
     HeadlesscodeProject,
@@ -259,6 +261,27 @@ def _enqueue_launch(
         },
     ],
 )
+def _require_launch_access(agent: Any, user_id: int) -> str | None:
+    """Enforce superuser and Local Node / opted-in hosted gating."""
+    user = getattr(agent, "user", None) if agent else None
+    is_super = bool(getattr(user, "is_superuser", False))
+    if not is_super:
+        try:
+            from extensions.auth.server.models import Account
+
+            acct = Account.objects.get(user_id)
+            is_super = bool(acct is not None and getattr(acct, "is_superuser", False))
+        except Exception:
+            is_super = False
+    if not is_super:
+        return "Refused: launching a headlesscode session requires a superuser account."
+    try:
+        require_headlesscode_enabled()
+    except HeadlesscodeError as exc:
+        return f"Refused: {exc.message}"
+    return None
+
+
 def launch_headlesscode_session(
     project_name: Annotated[
         str,
@@ -290,6 +313,9 @@ def launch_headlesscode_session(
             "session context. Can we try again?"
         )
     user_id, chatbot_id = context
+    denied = _require_launch_access(agent, user_id)
+    if denied is not None:
+        return denied
 
     project = _registered_project(project_name, user_id)
     if project is None:
